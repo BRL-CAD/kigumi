@@ -2,7 +2,8 @@
 
 #include <CGAL/Kernel/global_functions.h>
 #include <CGAL/enum.h>
-#include <CGAL/intersections.h>
+#include <CGAL/global_functions_distance_3.h>
+#include <CGAL/Intersections_3/Ray_3_Triangle_3.h>
 #include <kigumi/Mesh_indices.h>
 #include <kigumi/Triangle_soup.h>
 #include <kigumi/mesh_utility.h>
@@ -47,6 +48,14 @@ class Side_of_triangle_soup {
 
       for (const auto* leaf : leaves_) {
         auto fi = leaf->face_index();
+        // The ray aims at the target's centroid. Off the supporting plane
+        // this is its unique hit, including when another face ties it.
+        if (fi == fi_trg &&
+            internal::oriented_side_of_face_supporting_plane(soup, fi, p) !=
+                CGAL::ON_ORIENTED_BOUNDARY) {
+          intersections_.push_back({CGAL::squared_distance(p, p_trg), fi});
+          continue;
+        }
         auto tri = soup.triangle(fi);
 
         auto result = CGAL::intersection(tri, ray);
@@ -59,7 +68,7 @@ class Side_of_triangle_soup {
             return CGAL::ON_ORIENTED_BOUNDARY;
           }
           auto d = CGAL::squared_distance(p, *point);
-          intersections_.emplace_back(std::move(d), fi);
+          intersections_.push_back({std::move(d), fi});
         } else if (const auto* segment = std::get_if<Segment>(&*result)) {
           if (segment->source() == p || segment->target() == p) {
             return CGAL::ON_ORIENTED_BOUNDARY;

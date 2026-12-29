@@ -5,20 +5,25 @@ namespace kigumi {
 template <class Options>
 class Context {
  public:
-  explicit Context(Options options) { current_ = options; }
+  explicit Context(Options options) { storage() = options; }
 
-  ~Context() { current_ = bak_; }
+  ~Context() { storage() = bak_; }
 
   Context(const Context&) = delete;
   Context(Context&&) = delete;
   Context& operator=(const Context&) = delete;
   Context& operator=(Context&&) = delete;
 
-  static const Options& current() { return current_; }
+  static const Options& current() { return storage(); }
 
  private:
-  static thread_local inline Options current_{Options{}};
-  Options bak_{current_};
+  // A local static keeps the TLS initialization function unique across MinGW translation units.
+  static Options& storage() {
+    static thread_local Options options{};
+    return options;
+  }
+
+  Options bak_{storage()};
 };
 
 }  // namespace kigumi

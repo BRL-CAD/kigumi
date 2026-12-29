@@ -8,7 +8,6 @@
 #include <kigumi/Triangle_soup.h>
 #include <kigumi/parallel_sort.h>
 
-#include <boost/range/iterator_range.hpp>
 #include <utility>
 #include <vector>
 
@@ -141,37 +140,34 @@ class Triangle_mesh {
 
   Vertex_iterator vertices_end() const { return Vertex_iterator(Vertex_index{points_.size()}); }
 
-  auto vertices() const { return boost::make_iterator_range(vertices_begin(), vertices_end()); }
+  auto vertices() const { return Iterator_range(vertices_begin(), vertices_end()); }
 
   Face_iterator faces_begin() const { return Face_iterator(Face_index{0}); }
 
   Face_iterator faces_end() const { return Face_iterator(Face_index{faces_.size()}); }
 
-  auto faces() const { return boost::make_iterator_range(faces_begin(), faces_end()); }
+  auto faces() const { return Iterator_range(faces_begin(), faces_end()); }
 
   auto faces_around_edge(const Edge& edge) const {
     auto i_it = face_indices_.begin() + indices_.at(edge[0].idx());
     auto i_end = face_indices_.begin() + indices_.at(edge[0].idx() + 1);
     auto j_it = face_indices_.begin() + indices_.at(edge[1].idx());
     auto j_end = face_indices_.begin() + indices_.at(edge[1].idx() + 1);
-    return boost::make_iterator_range(Face_around_edge_iterator(i_it, i_end, j_it, j_end),
-                                      Face_around_edge_iterator(i_end, i_end, j_end, j_end));
+    return Iterator_range(Face_around_edge_iterator(i_it, i_end, j_it, j_end),
+                                 Face_around_edge_iterator(i_end, i_end, j_end, j_end));
   }
 
   auto faces_around_face(Face_index fi, const Edge_set& border_edges) const {
     const auto& f = face(fi);
-    auto e1 = make_edge(f[0], f[1]);
-    auto e2 = make_edge(f[1], f[2]);
-    auto e3 = make_edge(f[2], f[0]);
-    auto end1 = faces_around_edge(e1).end();
-    auto it1 = border_edges.contains(e1) ? end1 : faces_around_edge(e1).begin();
-    auto end2 = faces_around_edge(e2).end();
-    auto it2 = border_edges.contains(e2) ? end2 : faces_around_edge(e2).begin();
-    auto end3 = faces_around_edge(e3).end();
-    auto it3 = border_edges.contains(e3) ? end3 : faces_around_edge(e3).begin();
-    return boost::make_iterator_range(
-        Face_around_face_iterator(fi, it1, end1, it2, end2, it3, end3),
-        Face_around_face_iterator(fi, end1, end1, end2, end2, end3, end3));
+    auto neighbors = [&](Vertex_index a, Vertex_index b) {
+      auto edge = make_edge(a, b);
+      auto range = faces_around_edge(edge);
+      if (border_edges.count(edge)) return decltype(range){range.end(), range.end()};
+      return range;
+    };
+    Face_around_face_iterator first{
+        fi, {neighbors(f[0], f[1]), neighbors(f[1], f[2]), neighbors(f[2], f[0])}};
+    return Iterator_range(first, Face_around_face_iterator{});
   }
 
   Face_data& data(Face_index fi) { return face_data_.at(fi.idx()); }

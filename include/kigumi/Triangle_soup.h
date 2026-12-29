@@ -12,7 +12,6 @@
 #include <kigumi/io.h>
 #include <kigumi/mesh_utility.h>
 
-#include <boost/range/iterator_range.hpp>
 #include <cstdint>
 #include <iostream>
 #include <memory>
@@ -95,13 +94,13 @@ class Triangle_soup {
 
   Vertex_iterator vertices_end() const { return Vertex_iterator(Vertex_index{points_.size()}); }
 
-  auto vertices() const { return boost::make_iterator_range(vertices_begin(), vertices_end()); }
+  auto vertices() const { return Iterator_range(vertices_begin(), vertices_end()); }
 
   Face_iterator faces_begin() const { return Face_iterator(Face_index{0}); }
 
   Face_iterator faces_end() const { return Face_iterator(Face_index{faces_.size()}); }
 
-  auto faces() const { return boost::make_iterator_range(faces_begin(), faces_end()); }
+  auto faces() const { return Iterator_range(faces_begin(), faces_end()); }
 
   Face_data& data(Face_index fi) { return face_data_.at(fi.idx()); }
 

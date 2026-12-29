@@ -1,14 +1,14 @@
 #pragma once
 
 #include <CGAL/Kernel/global_functions.h>
+#include <kigumi/Hash.h>
 #include <kigumi/Point_list.h>
 #include <kigumi/Triangle_region.h>
 
 #include <array>
-#include <boost/container_hash/hash.hpp>
-#include <boost/unordered/unordered_flat_map.hpp>
 #include <limits>
 #include <tuple>
+#include <unordered_map>
 #include <utility>
 
 namespace kigumi {
@@ -131,11 +131,9 @@ class Intersection_point_inserter {
   }
 
   Point_list& points_;
-  boost::unordered_flat_map<Line_line_intersection_key, std::size_t,
-                            boost::hash<Line_line_intersection_key>>
+  std::unordered_map<Line_line_intersection_key, std::size_t, internal::Array_hash>
       line_line_intersection_cache_;
-  boost::unordered_flat_map<Plane_line_intersection_key, std::size_t,
-                            boost::hash<Plane_line_intersection_key>>
+  std::unordered_map<Plane_line_intersection_key, std::size_t, internal::Array_hash>
       plane_line_intersection_cache_;
 };
 

@@ -1,4 +1,5 @@
-#include <CGAL/Exact_predicates_exact_constructions_kernel.h>
+#include "reference_kernel.h"
+
 #include <CGAL/enum.h>
 #include <gtest/gtest.h>
 #include <kigumi/Region.h>

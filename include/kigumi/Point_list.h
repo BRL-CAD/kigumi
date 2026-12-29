@@ -1,7 +1,8 @@
 #pragma once
 
-#include <boost/container_hash/hash.hpp>
-#include <boost/unordered/unordered_flat_map.hpp>
+#include <kigumi/Hash.h>
+
+#include <unordered_map>
 #include <utility>
 #include <vector>
 
@@ -14,9 +15,9 @@ struct Point_3_hash {
       p.exact();
     }
     std::size_t seed{};
-    boost::hash_combine(seed, p.approx().x().inf());
-    boost::hash_combine(seed, p.approx().y().inf());
-    boost::hash_combine(seed, p.approx().z().inf());
+    internal::combine_hash(seed, p.approx().x().inf());
+    internal::combine_hash(seed, p.approx().y().inf());
+    internal::combine_hash(seed, p.approx().z().inf());
     return seed;
   }
 };
@@ -71,7 +72,7 @@ class Point_list {
 
  private:
   std::vector<Point> points_;
-  boost::unordered_flat_map<Point, std::size_t, Point_3_hash<K>> point_to_index_;
+  std::unordered_map<Point, std::size_t, Point_3_hash<K>> point_to_index_;
   bool check_uniqueness_{};
 };
 

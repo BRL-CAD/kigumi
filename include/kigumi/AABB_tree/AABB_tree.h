@@ -1,7 +1,8 @@
 #pragma once
 
 #include <CGAL/Bbox_3.h>
-#include <CGAL/intersections.h>
+#include <CGAL/Intersections_3/Bbox_3_Bbox_3.h>
+#include <CGAL/Intersections_3/Bbox_3_Ray_3.h>
 #include <kigumi/AABB_tree/AABB_node.h>
 #include <kigumi/threading.h>
 

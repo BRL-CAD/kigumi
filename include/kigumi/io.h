@@ -1,8 +1,14 @@
 #pragma once
 
-#include <boost/endian/conversion.hpp>
+#include <boost/multiprecision/cpp_int.hpp>
+
+#include <algorithm>
+#include <array>
+#include <cstddef>
 #include <cstdint>
 #include <iostream>
+#include <iterator>
+#include <limits>
 #include <stdexcept>
 #include <type_traits>
 #include <utility>
@@ -10,9 +16,30 @@
 
 namespace kigumi {
 
+namespace internal {
+template <class T>
+void swap_if_big_endian(T& value) {
+  const std::uint16_t one = 1;
+  if (*reinterpret_cast<const unsigned char*>(&one) == 0) {
+    auto* bytes = reinterpret_cast<unsigned char*>(&value);
+    std::reverse(bytes, bytes + sizeof(T));
+  }
+}
+}  // namespace internal
+
 template <class To, class From>
 To checked_cast(From value) {
-  if (!std::in_range<To>(value)) {
+  static_assert(std::is_integral_v<From> && std::is_integral_v<To>);
+  using Limits = std::numeric_limits<To>;
+  if constexpr (std::is_signed_v<From>) {
+    if (value < 0) {
+      if constexpr (std::is_signed_v<To>) {
+        if (value >= Limits::lowest()) return static_cast<To>(value);
+      }
+      throw std::runtime_error("checked_cast failed");
+    }
+  }
+  if (static_cast<std::uintmax_t>(value) > static_cast<std::uintmax_t>(Limits::max())) {
     throw std::runtime_error("checked_cast failed");
   }
 
@@ -25,7 +52,7 @@ struct Write {
     static_assert(std::is_arithmetic_v<T> && !std::is_same_v<T, bool>);
 
     T x{t};
-    boost::endian::native_to_little_inplace(x);
+    internal::swap_if_big_endian(x);
     out.write(reinterpret_cast<const char*>(&x), sizeof(T));
   }
 };
@@ -36,7 +63,7 @@ struct Read {
     static_assert(std::is_arithmetic_v<T> && !std::is_same_v<T, bool>);
 
     in.read(reinterpret_cast<char*>(&t), sizeof(T));
-    boost::endian::little_to_native_inplace(t);
+    internal::swap_if_big_endian(t);
   }
 };
 
@@ -77,10 +104,6 @@ struct Read<bool> {
     t = x != 0;
   }
 };
-
-#ifdef CGAL_USE_BOOST_MP
-
-#include <CGAL/boost_mp.h>
 
 template <>
 struct Write<boost::multiprecision::cpp_rational> {
@@ -129,63 +152,5 @@ struct Read<boost::multiprecision::cpp_rational> {
     }
   }
 };
-
-#endif
-
-#ifdef CGAL_USE_GMPXX
-
-#include <CGAL/gmpxx.h>
-
-template <>
-struct Write<mpq_class> {
-  void operator()(std::ostream& out, const mpq_class& t) const {
-    thread_local std::vector<std::uint8_t> buf;
-
-    kigumi_write<bool>(out, t < 0);
-
-    std::size_t count{};
-
-    buf.resize((mpz_sizeinbase(t.get_num().get_mpz_t(), 2) + 7) / 8);
-    mpz_export(buf.data(), &count, 1, 1, 0, 0, t.get_num().get_mpz_t());
-    kigumi_write<std::int32_t>(out, count);
-    out.write(reinterpret_cast<const char*>(buf.data()), static_cast<std::streamsize>(count));
-
-    buf.resize((mpz_sizeinbase(t.get_den().get_mpz_t(), 2) + 7) / 8);
-    mpz_export(buf.data(), &count, 1, 1, 0, 0, t.get_den().get_mpz_t());
-    kigumi_write<std::int32_t>(out, count);
-    out.write(reinterpret_cast<const char*>(buf.data()), static_cast<std::streamsize>(count));
-  }
-};
-
-template <>
-struct Read<mpq_class> {
-  void operator()(std::istream& in, mpq_class& t) const {
-    thread_local std::vector<std::uint8_t> buf;
-
-    bool neg{};
-    kigumi_read<bool>(in, neg);
-
-    mpz_class num;
-    mpz_class den;
-    std::size_t count{};
-
-    kigumi_read<std::int32_t>(in, count);
-    buf.resize(count);
-    in.read(reinterpret_cast<char*>(buf.data()), static_cast<std::streamsize>(count));
-    mpz_import(num.get_mpz_t(), count, 1, 1, 0, 0, buf.data());
-
-    kigumi_read<std::int32_t>(in, count);
-    buf.resize(count);
-    in.read(reinterpret_cast<char*>(buf.data()), static_cast<std::streamsize>(count));
-    mpz_import(den.get_mpz_t(), count, 1, 1, 0, 0, buf.data());
-
-    t = mpq_class{std::move(num)} / mpq_class{std::move(den)};
-    if (neg) {
-      t = -std::move(t);
-    }
-  }
-};
-
-#endif
 
 }  // namespace kigumi

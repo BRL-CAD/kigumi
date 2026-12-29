@@ -3,69 +3,43 @@
 #include <kigumi/threading.h>
 
 #include <algorithm>
-#include <barrier>
+#include <cstddef>
 #include <functional>
+#include <future>
 #include <iterator>
-#include <thread>
-#include <vector>
 
 namespace kigumi {
+namespace internal {
 
-template <class RandomAccessIterator, class Compare>
-void parallel_sort(RandomAccessIterator first, RandomAccessIterator last, Compare comp) {
-  auto size = static_cast<std::size_t>(std::distance(first, last));
-  if (size == 0) {
-    return;
-  }
-
-  auto num_threads = std::min(Threading_context::current().num_threads(), (size + 1023) / 1024);
-  if (num_threads == 1) {
+// Split the worker budget with the input. Each merge depends only on its two
+// children, so unrelated partitions never need to wait at a global barrier.
+template <class Iterator, class Compare>
+void sort_partitions(Iterator first, Iterator last, Compare comp, std::size_t workers) {
+  if (workers == 1) {
     std::sort(first, last, comp);
     return;
   }
 
-  std::vector<RandomAccessIterator> partitions;
-  std::vector<std::thread> threads;
-  std::barrier barrier(static_cast<std::ptrdiff_t>(num_threads));
-
-  partitions.reserve(num_threads + 1);
-  auto size_per_thread = size / num_threads;
-  for (std::size_t tid = 0; tid < num_threads; ++tid) {
-    partitions.push_back(first + tid * size_per_thread);
-  }
-  partitions.push_back(last);
-
-  threads.reserve(num_threads);
-  for (std::size_t tid = 0; tid < num_threads; ++tid) {
-    threads.emplace_back([&barrier, &comp, num_threads, &partitions, tid] {
-      {
-        auto first = partitions.at(tid);
-        auto last = partitions.at(tid + 1);
-        std::sort(first, last, comp);
-      }
-
-      std::size_t sorted_distance{1};
-      while (sorted_distance < num_threads) {
-        barrier.arrive_and_wait();
-        if (tid % (2 * sorted_distance) == 0) {
-          auto first = partitions.at(tid);
-          auto middle = partitions.at(std::min(tid + sorted_distance, num_threads));
-          auto last = partitions.at(std::min(tid + 2 * sorted_distance, num_threads));
-          std::inplace_merge(first, middle, last, comp);
-        }
-        sorted_distance *= 2;
-      }
-    });
-  }
-
-  for (auto& thread : threads) {
-    thread.join();
-  }
+  const auto left_workers = workers / 2;
+  const auto middle = first + (last - first) / workers * left_workers;
+  auto left = std::async(std::launch::async, [=] {
+    sort_partitions(first, middle, comp, left_workers);
+  });
+  sort_partitions(middle, last, comp, workers - left_workers);
+  left.get();
+  std::inplace_merge(first, middle, last, comp);
 }
 
-template <class RandomAccessIterator>
-void parallel_sort(RandomAccessIterator first, RandomAccessIterator last) {
-  parallel_sort(first, last, std::less{});
+}  // namespace internal
+
+template <class RandomAccessIterator, class Compare = std::less<>>
+void parallel_sort(RandomAccessIterator first, RandomAccessIterator last, Compare comp = {}) {
+  if (first == last) return;
+  constexpr std::size_t partition_size = 1024;
+  const auto size = static_cast<std::size_t>(std::distance(first, last));
+  const auto workers = std::min(Threading_context::current().num_threads(),
+                                1 + (size - 1) / partition_size);
+  internal::sort_partitions(first, last, comp, workers);
 }
 
 }  // namespace kigumi

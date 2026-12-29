@@ -1,14 +1,14 @@
 #pragma once
 
 #include <kigumi/Face_tag.h>
+#include <kigumi/Hash.h>
 #include <kigumi/Mesh_indices.h>
 #include <kigumi/Triangle_soup.h>
 #include <kigumi/parallel_do.h>
 
 #include <algorithm>
 #include <array>
-#include <boost/container_hash/hash.hpp>
-#include <boost/unordered/unordered_flat_map.hpp>
+#include <unordered_map>
 #include <utility>
 #include <vector>
 
@@ -17,7 +17,7 @@ namespace kigumi {
 template <class K, class FaceData>
 class Find_coplanar_faces {
   using Triangle = std::array<std::size_t, 3>;
-  using Triangle_hash = boost::hash<Triangle>;
+  using Triangle_hash = internal::Array_hash;
   using Triangle_soup = Triangle_soup<K, FaceData>;
 
  public:
@@ -36,7 +36,7 @@ class Find_coplanar_faces {
     auto& a_face_tags = left_is_a ? left_face_tags : right_face_tags;
     auto& b_face_tags = left_is_a ? right_face_tags : left_face_tags;
 
-    boost::unordered_flat_map<Triangle, Face_index, Triangle_hash> triangle_to_fi;
+    std::unordered_map<Triangle, Face_index, Triangle_hash> triangle_to_fi;
 
     triangle_to_fi.reserve(a.num_faces());
     for (auto fi : a.faces()) {

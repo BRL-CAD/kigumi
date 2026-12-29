@@ -61,11 +61,11 @@ class Boolean_region_builder {
       face_data.reserve(faces.size());
       std::transform(a.boundary_.faces_begin(), a.boundary_.faces_end(),
                      std::back_inserter(face_data), [&, first_tag](auto fi) -> Mixed_face_data {
-                       return {.from_left = true, .tag = first_tag, .data = a.boundary_.data(fi)};
+                       return {true, first_tag, a.boundary_.data(fi)};
                      });
       std::transform(b.boundary_.faces_begin(), b.boundary_.faces_end(),
                      std::back_inserter(face_data), [&, second_tag](auto fi) -> Mixed_face_data {
-                       return {.from_left = false, .tag = second_tag, .data = b.boundary_.data(fi)};
+                       return {false, second_tag, b.boundary_.data(fi)};
                      });
 
       m_ = {std::move(points), std::move(faces), std::move(face_data)};

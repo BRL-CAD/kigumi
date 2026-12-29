@@ -1,98 +1,130 @@
-# ![kigumi](docs/logo.svg#gh-light-mode-only)![kigumi](docs/logo_dark.svg#gh-dark-mode-only)
+# Kigumi for BRL-CAD
 
-**kigumi** is a header-only C++ library for performing regularized Boolean set operations on 3D regions that are (partially) bounded by triangular meshes.
+Kigumi is a header-only C++ library for Boolean operations on 3D regions
+bounded wholly or partly by triangle meshes. It can compute unions,
+intersections and differences, or split triangles along the curves where
+two meshes meet. That splitting step is called **corefinement**.
 
-With **kigumi**, you can, for example:
+This is BRL-CAD's C++17 fork of [unageek/kigumi](https://github.com/unageek/kigumi).
+It packages the geometry code and the headers it needs for an offline build.
+Applications supply the mesh data in memory and decide how to use the result.
 
-1. Compute the union of a terrain mesh and a water-surface mesh to simulate flooding.
-2. Intersect that result with a box to produce a solid model ready for 3D printing.
+## Why BRL-CAD uses it
 
-## Features
+Consider cutting an opening in a thin panel with a solid cylinder. A BRL-CAD
+plate-mode bag of triangles (BoT) stores a reference surface, thickness and
+placement information. The cylinder encloses a volume. The panel's reference
+surface may be open, and adjoining panels may meet along a non-manifold edge.
 
-- Perform Boolean operations between 3D regions (partially) bounded by triangular meshes.
-- Meshes can be open or closed, manifold or non-manifold.
-- Regions can be disjoint, [hollow](https://en.wikipedia.org/wiki/Spherical_shell), or even nested.
-- Correctly handle special regions: the empty set and the universe.
-- Apply multiple Boolean operators simultaneously.
-- Attach custom data to mesh faces that propagate through Boolean operations.
-- Save regions without losing information in a portable binary format.
+The application can split the panel at the cylinder wall, discard the pieces
+strictly inside the cylinder and keep the rest. Each piece can be traced back
+to its source triangle so the application can carry over thickness and other
+face attributes. This cuts the reference surface without extruding the plate
+or generating a cap. The BoT conversion and trimming policy live in BRL-CAD.
 
-## Benchmarks
+## What differs from upstream
 
-Here are the timings (in seconds) for computing the Boolean intersection between two meshes, excluding I/O time.
+| Area | BRL-CAD fork |
+| --- | --- |
+| Language and build | C++17 in place of the upstream C++20 build. A CMake interface target supplies the include paths, compile definitions, thread dependency and floating-point options. |
+| Exact geometry | A selected, adapted subset of CGAL's LGPL kernel headers uses Boost.Multiprecision `cpp_rational` for exact arithmetic. No GMP, MPFR or system installation of Boost or CGAL is required. |
+| Triangulation | Bundled detria replaces CGAL's 2D Triangulations package. Exact orientation and in-circle tests handle projected triangles. A deterministic tie-break makes coincident faces agree on a diagonal. |
+| One-sided cuts | `Corefine_mode::LEFT_ONLY` splits just the first mesh. The default `BOTH` still refines both operands. |
+| Scope | This tree retains the in-memory geometry library and regression tests. The upstream CLI, mesh format importers, defect finder and benchmark programs are omitted. Upstream benchmark timings describe a different build. |
 
-| Test case         | [coref.][coref] (seq.) | [geogram][geogram] (par.) | kigumi (seq.)¹ | kigumi (par.) | [libigl][libigl] (par.)² | [manif.][manif] (seq.)³ | manif. (par.) | [MCUT][mcut] (par.) |
-| ----------------- | ---------------------: | ------------------------: | -------------: | ------------: | -----------------------: | ----------------------: | ------------: | ------------------: |
-| **Open**          |                    3.2 |                    FAILED |            2.4 |           0.6 |                   FAILED |                  FAILED |        FAILED |              FAILED |
-| **Open & closed** |                 FAILED |                       5.5 |            1.0 |           0.4 |                   FAILED |                  FAILED |        FAILED |              FAILED |
-| **Closed**        |                   27.2 |                    FAILED |            4.6 |           1.1 |                     39.3 |                     1.3 |           0.2 |              FAILED |
-| **Non-manifold**  |                 FAILED |                    FAILED |            0.5 |           0.1 |                   FAILED |                  FAILED |        FAILED |              FAILED |
-| **Exactness**     |                  Exact |                     Exact |          Exact |         Exact |                    Exact |                 Approx. |       Approx. |             Approx. |
+## Working with meshes
 
-¹ Ran with `KIGUMI_NUM_THREADS=1`. ² `igl::copyleft::cgal::mesh_boolean` with `CGAL::Lazy_exact_nt<mpq_class>` as the number type was used. ³ Configured with `-DMANIFOLD_PAR=OFF`.
+- [Triangle_soup](include/kigumi/Triangle_soup.h) stores vertices, indexed
+  triangles and optional per-face data.
+- [Region](include/kigumi/Region.h) represents a 3D region by its boundary,
+  including the special cases of empty space and all space.
+- [Boolean_region_builder](include/kigumi/Boolean_region_builder.h) lets a
+  caller extract multiple [Boolean results](include/kigumi/Boolean_operator.h)
+  from the same pair of regions. Check [warnings](include/kigumi/Warnings.h)
+  when interpreting results.
+- [Corefine](include/kigumi/Corefine.h) exposes the split triangles directly.
+  [Side_of_triangle_soup](include/kigumi/Side_of_triangle_soup.h) provides
+  point classification against an oriented boundary.
 
-Benchmarks were performed on a MacBook Pro (14-inch, M4, 2024) with a 16-core CPU. Programs were built with Homebrew Clang 22.1.1. Spotlight was disabled during benchmarking. The following commands were used:
+For a one-sided cut, construct `kigumi::Corefine` with the sheet, the cutter
+and `kigumi::Corefine_mode::LEFT_ONLY`. Use `get_left_faces` for each original
+sheet face and `take_points()` for the coordinates indexed by the resulting
+triangles. The caller chooses which pieces to retain. Asking for right-hand
+faces in this mode throws an exception.
 
-```
-./tools/gen_bench_meshes.sh
-./tools/run_benches.sh
-```
+### Input requirements
 
-## Documentation
+Kigumi supports open and closed boundaries, non-manifold edges, disconnected
+components and nested shells. The boundary still needs to make sense for the
+operation. A sheet alone does not define a volume to subtract. For region
+Booleans involving open meshes, follow the upstream convention of clipping
+them to a common convex region. One-sided corefinement can instead split a
+sheet against a closed cutter without treating the sheet as a solid.
 
-API
+Supply nondegenerate triangles. Within each input, distinct triangles may
+share a vertex or edge but must not intersect elsewhere. Intersections
+*between* the two operands are expected. Use consistent face orientations
+for side classification. Repair holes and self-intersections separately.
 
-- [Triangle_soup.h](include/kigumi/Triangle_soup.h)
-- [Region.h](include/kigumi/Region.h)
-- [Boolean_region_builder.h](include/kigumi/Boolean_region_builder.h).
-- [Boolean_operator.h](include/kigumi/Boolean_operator.h)
-- [Warnings.h](include/kigumi/Warnings.h)
-- [Table of Boolean operators](docs/boolean-operators.md)
+## Build and test offline
 
-The kigumi CLI
+Use CMake 3.21 or newer, a C++17 compiler and Ninja. For MSVC, run these
+commands from an x64 developer prompt. The bundled dependencies are already
+patched. No download, submodule initialization or patch step is needed.
 
-- Build instructions
-  - [Windows](docs/build-windows.md) • [macOS](docs/build-macos.md) • [Ubuntu](docs/build-ubuntu.md)
-- [Using the kigumi CLI](docs/cli.md)
+~~~sh
+cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
+cmake --build build --parallel 2
+ctest --test-dir build --output-on-failure
+cmake -DBUILD_DIR=build -P verify.cmake
+~~~
 
-## Requirements on input meshes
+The last command checks Ninja's dependency records and the file hashes in
+[bundle.sha256](bundle.sha256). If you edit a listed file, update its digest
+using the exact bytes in the working tree. Line endings affect the hashes.
 
-Boundary meshes must satisfy the following conditions for Boolean operations to work properly. If any of these
-conditions are not met, the result is undefined and may emit warnings, crash, or produce broken meshes.
+For MinGW GCC, add `-DCMAKE_CXX_COMPILER=g++.exe` and
+`"-DCMAKE_CXX_FLAGS=-Wa,-mbig-obj -pedantic-errors"`. Omit the Release build
+type to keep assertions enabled. Initial validation targeted Windows x64.
 
-1. Meshes must not have degenerate (zero-area) faces.
-1. Meshes must not self-intersect, i.e., every pair of distinct faces must meet one of the following conditions:
-   - They share an edge but do not intersect elsewhere.
-   - They share a vertex but do not intersect elsewhere.
-   - They do not intersect at all.
-1. Open meshes must be clipped with a common convex region.
-1. Faces that have more than three vertices should be interpreted as triangle fans.
+The unit tests use seven additional CGAL reference headers. The stress test
+uses only production headers. Its 2,066 cases cover 2,058 sheared-box results,
+seven analytic checks and a chained non-manifold Boolean. The canonical plate
+comparison allows different interior diagonals on the same oriented plane.
+For the pinned sources, the expected SHA-256 of `tests/plate.surface` in the
+build directory is `987596F1F73041093D87617728886FF01E6E4FFCBE1071632C39FB49C462E0EA`.
 
-## Algorithm
+## Use from CMake
 
-An enhanced and optimized version of the algorithm described in the following paper is used:
+With this repository in a `kigumi` subdirectory and an existing target
+called `mesh_tools`, add the following to the parent project.
 
-- Barki, H., Guennebaud, G., & Foufou, S. (2015). Exact, robust, and efficient regularized Booleans on general 3D meshes. _Computers & Mathematics With Applications_, _70_(6), 1235–1254. [https://doi.org/10.1016/j.camwa.2015.06.016](https://doi.org/10.1016/j.camwa.2015.06.016)
+~~~cmake
+add_subdirectory(kigumi EXCLUDE_FROM_ALL)
+target_link_libraries(mesh_tools PRIVATE kigumi::kigumi)
+~~~
 
-## License
+Tests default to off when embedded. Set `KIGUMI_BUILD_TESTS=OFF` for a
+library-only top-level build. Keep the bundled CGAL and Boost headers
+isolated from other versions in the same application. A private translation
+unit or object library is a good place to convert native meshes to Kigumi
+types. Preserve the target's strict floating-point settings because the
+kernel's interval filters rely on rounding-mode changes.
 
-The code is available under the [MIT License](LICENSE).
+## Origins and licenses
 
-To use **kigumi** in your application, you need a library that implements an interface compatible with a subset of CGAL. The following CGAL packages and their dependencies are required:
+The fork starts from [upstream revision 7427a81](https://github.com/unageek/kigumi/tree/7427a81483ea0c759b5b190b4a35de15f883932d).
+Kigumi builds on the algorithm of Barki, Guennebaud and Foufou,
+[Exact, robust, and efficient regularized Booleans on general 3D meshes](https://doi.org/10.1016/j.camwa.2015.06.016).
 
-| Package                              | License           |
-| ------------------------------------ | ----------------- |
-| **2D and 3D Linear Geometry Kernel** | LGPL              |
-| **2D Triangulations**                | GPL or commercial |
+[sources.lock](sources.lock) identifies the dependency archives and their
+checksums. Keep the accompanying license notices when redistributing the code.
 
----
-
-![Green Computing](docs/green_computing.svg#gh-light-mode-only)![Green Computing](docs/green_computing_dark.svg#gh-dark-mode-only)
-
-[Adopting highly optimized algorithms helps reduce CO₂ emissions.](https://en.wikipedia.org/wiki/Green_computing)
-
-[coref]: https://doc.cgal.org/latest/Polygon_mesh_processing/index.html#Coref_section
-[geogram]: https://github.com/BrunoLevy/geogram
-[libigl]: https://github.com/libigl/libigl
-[manif]: https://github.com/elalish/manifold
-[mcut]: https://github.com/cutdigital/mcut
+- Kigumi is [MIT licensed](LICENSE). The [detria header](include/kigumi/detail/detria.hpp)
+  includes its MIT licensing option.
+- The 264 production and seven reference CGAL 6.1.1 headers carry
+  LGPL-3.0-or-later or commercial terms. See the [CGAL notices](vendor/licenses/CGAL).
+- The [Boost 1.89.0 subset](vendor/licenses/Boost.txt) retains the unmodified
+  Boost.Config tree. The build defines `BOOST_MP_STANDALONE` and patches one
+  Multiprecision condition to avoid probing unrelated system Boost headers.
+- [GoogleTest 1.17.0](vendor/googletest/LICENSE) is used only for testing.

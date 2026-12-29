@@ -6,10 +6,6 @@
 #include <kigumi/Triangle_region.h>
 
 #include <algorithm>
-#include <array>
-#include <boost/container/static_vector.hpp>
-#include <boost/container_hash/hash.hpp>
-#include <boost/unordered/unordered_flat_map.hpp>
 #include <utility>
 #include <vector>
 
@@ -17,21 +13,14 @@ namespace kigumi {
 
 template <class K>
 class Face_face_intersection {
-  using Orientation_3_key = std::array<std::size_t, 4>;
-  using Orientation_3_key_hash = boost::hash<Orientation_3_key>;
-  using Orientation_3_map =
-      boost::unordered_flat_map<Orientation_3_key, CGAL::Orientation, Orientation_3_key_hash>;
   using Point_list = Point_list<K>;
 
  public:
   explicit Face_face_intersection(const Point_list& points) : points_(points) {}
 
-  boost::container::static_vector<Triangle_region, 6> operator()(std::size_t a, std::size_t b,
-                                                                 std::size_t c, std::size_t p,
-                                                                 std::size_t q,
-                                                                 std::size_t r) const {
+  std::vector<Triangle_region> operator()(std::size_t a, std::size_t b, std::size_t c,
+                                          std::size_t p, std::size_t q, std::size_t r) const {
     intersections_.clear();
-    orientation_3_cache_.clear();
 
     auto fabc = Triangle_region::LEFT_FACE;
     auto fpqr = Triangle_region::RIGHT_FACE;
@@ -53,14 +42,15 @@ class Face_face_intersection {
     edge_face_intersection(eqr, q, r, fabc, a, b, c, qabc, rabc);
     edge_face_intersection(erp, r, p, fabc, a, b, c, rabc, pabc);
 
-    boost::container::static_vector<Triangle_region, 6> result;
+    std::vector<Triangle_region> result;
 
+    result.reserve(intersections_.size());
     if (intersections_.size() <= 2) {
       for (const auto& inter : intersections_) {
         result.push_back(convex_hull(inter.first, inter.second));
       }
     } else {
-      boost::container::static_vector<std::pair<std::size_t, std::size_t>, 6> edges;
+      std::vector<std::pair<std::size_t, std::size_t>> edges;
       auto size = intersections_.size();
       for (std::size_t i = 0; i < size - 1; ++i) {
         auto ri = intersections_.at(i);
@@ -73,7 +63,7 @@ class Face_face_intersection {
         }
       }
 
-      boost::container::static_vector<bool, 6> visited(size, false);
+      std::vector<bool> visited(size);
       std::size_t i{};
       while (true) {
         const auto& inter = intersections_.at(i);
@@ -288,20 +278,6 @@ class Face_face_intersection {
     }
   }
 
-  template <std::size_t N>
-  static CGAL::Sign sort(std::array<std::size_t, N>& ids) {
-    auto parity = CGAL::POSITIVE;
-    for (std::size_t i = 1; i < ids.size(); ++i) {
-      auto j = i;
-      while (j > 0 && ids.at(j - 1) > ids.at(j)) {
-        std::swap(ids.at(j), ids.at(j - 1));
-        parity = -parity;
-        --j;
-      }
-    }
-    return parity;
-  }
-
   CGAL::Orientation orientation(std::size_t a, std::size_t b) const {
     const auto& pa = points_.at(a);
     const auto& pb = points_.at(b);
@@ -316,21 +292,7 @@ class Face_face_intersection {
   }
 
   CGAL::Orientation orientation(std::size_t a, std::size_t b, std::size_t c, std::size_t d) const {
-    Orientation_3_key key{a, b, c, d};
-    auto parity = sort(key);
-    auto [it, inserted] = orientation_3_cache_.emplace(key, CGAL::ZERO);
-
-    if (inserted) {
-      const auto& pa = points_.at(key[0]);
-      const auto& pb = points_.at(key[1]);
-      const auto& pc = points_.at(key[2]);
-      const auto& pd = points_.at(key[3]);
-
-      auto o = CGAL::orientation(pa, pb, pc, pd);
-      it->second = o;
-    }
-
-    return parity * it->second;
+    return CGAL::orientation(points_.at(a), points_.at(b), points_.at(c), points_.at(d));
   }
 
   void insert(Triangle_region first, Triangle_region second) const {
@@ -343,7 +305,6 @@ class Face_face_intersection {
 
   const Point_list& points_;
   mutable std::vector<std::pair<Triangle_region, Triangle_region>> intersections_;
-  mutable Orientation_3_map orientation_3_cache_;
 };
 
 }  // namespace kigumi

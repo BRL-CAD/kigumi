@@ -39,9 +39,8 @@ void parallel_do(RandomAccessIterator first, RandomAccessIterator last, Init ini
   threads.reserve(num_threads);
   for (std::size_t tid = 0; tid < num_threads; ++tid) {
     threads.emplace_back([&] {
-      auto local_state = init();
-
       try {
+        auto local_state = init();
         while (true) {
           auto index = next_index++;
           if (index >= size) {
@@ -49,17 +48,15 @@ void parallel_do(RandomAccessIterator first, RandomAccessIterator last, Init ini
           }
 
           body(*(first + index), local_state);
-
-          if (exception_ptr) {
-            return;
-          }
         }
 
         std::lock_guard lock{mutex};
-        post(local_state);
+        if (!exception_ptr) post(local_state);
       } catch (...) {
         std::lock_guard lock{mutex};
         if (!exception_ptr) {
+          // Stop assigning work without reading exception_ptr outside the lock.
+          next_index.store(size);
           exception_ptr = std::current_exception();
         }
       }

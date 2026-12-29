@@ -1,4 +1,5 @@
-#include <CGAL/Exact_predicates_exact_constructions_kernel.h>
+#include "reference_kernel.h"
+
 #include <gtest/gtest.h>
 #include <kigumi/Boolean_operator.h>
 #include <kigumi/Boolean_region_builder.h>

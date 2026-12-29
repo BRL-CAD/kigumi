@@ -1,5 +1,5 @@
-#include <CGAL/Exact_predicates_exact_constructions_kernel.h>
-#include <CGAL/intersections.h>
+#include "reference_kernel.h"
+
 #include <gtest/gtest.h>
 #include <kigumi/Face_face_intersection.h>
 #include <kigumi/Intersection_point_inserter.h>
